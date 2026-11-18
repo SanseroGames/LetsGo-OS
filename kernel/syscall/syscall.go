@@ -4,6 +4,8 @@ import (
 	"syscall"
 	"unsafe"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/sanserogames/letsgo-os/kernel"
 	"github.com/sanserogames/letsgo-os/kernel/log"
 	"github.com/sanserogames/letsgo-os/kernel/mm"
@@ -147,17 +149,6 @@ const (
 	FUTEX_PRIVATE_FLAG = 128
 
 	ESUCCESS = syscall.Errno(0)
-
-	MMAP_PROT_READ  = 1
-	MMAP_PROT_WRITE = 2
-	MMAP_PROT_EXEC  = 4
-
-	MMAP_MAP_FIXED     = 0x10
-	MMAP_MAP_ANONYMOUS = 0x20
-
-	REBOOT_MAGIC1       = 0xfee1dead
-	REBOOT_MAGIC2       = 0x28121969
-	REBOOT_CMD_POWEROFF = 0x4321fedc
 )
 
 var (
@@ -177,6 +168,7 @@ var (
 	syscallList        = []syscallEntry{}
 	okHandler          = func(args syscallArgs) (uint32, syscall.Errno) { return 0, ESUCCESS }
 	invalHandler       = func(args syscallArgs) (uint32, syscall.Errno) { return 0, syscall.EINVAL }
+	noSysHandler       = func(args syscallArgs) (uint32, syscall.Errno) { return 0, unix.ENOSYS }
 )
 
 // Not quite happy with the args here. Annoying that you have to redeclare variables
@@ -237,11 +229,11 @@ func InitSyscall() {
 	RegisterSyscall(syscall.SYS_MPROTECT, "mprotect syscall", okHandler)
 	RegisterSyscall(syscall.SYS_SET_ROBUST_LIST, "set robust list sycall", invalHandler)
 	RegisterSyscall(syscall.SYS_UGETRLIMIT, "get upper limit syscall", invalHandler)
-	RegisterSyscall(0x163, "get random syscall", invalHandler)
-	RegisterSyscall(0x17f, "statx syscall", linuxStatxSyscall)
-	RegisterSyscall(0x180, "arch ptrctl syscall", invalHandler)
-	RegisterSyscall(0x182, "rseq syscall", invalHandler)
-	RegisterSyscall(0x193, "clock gettime 64 syscall", invalHandler)
+	RegisterSyscall(unix.SYS_GETRANDOM, "get random syscall", noSysHandler)
+	RegisterSyscall(unix.SYS_STATX, "statx syscall", linuxStatxSyscall)
+	RegisterSyscall(unix.SYS_ARCH_PRCTL, "arch ptrctl syscall", invalHandler)
+	RegisterSyscall(unix.SYS_RSEQ, "rseq syscall", invalHandler)
+	RegisterSyscall(unix.SYS_CLOCK_GETTIME64, "clock gettime 64 syscall", invalHandler)
 	RegisterSyscall(syscall.SYS_EPOLL_CREATE1, "epoll_create1 syscall", invalHandler)
 	RegisterSyscall(syscall.SYS_EPOLL_WAIT, "epoll wait syscall", okHandler)
 	RegisterSyscall(syscall.SYS_EPOLL_CREATE, "epoll_create syscall", linuxEpollCreateSyscall)
@@ -261,7 +253,7 @@ func InitSyscall() {
 	RegisterSyscall(syscall.SYS_FSTATAT64, "fstatat64 syscall", okHandler)
 	RegisterSyscall(syscall.SYS_GETCWD, "fstatat64 syscall", okHandler)
 	RegisterSyscall(syscall.SYS_IOCTL, "ioctl syscall", invalHandler)
-	RegisterSyscall(0x1a6, "futex_time64 syscall", okHandler)
+	RegisterSyscall(unix.SYS_FUTEX_TIME64, "futex_time64 syscall", okHandler)
 	RegisterSyscall(syscall.SYS_GETDENTS64, "getdents64 syscall", linuxGetdents64Syscall)
 }
 
@@ -439,10 +431,10 @@ func rebootHandler(args syscallArgs) (uint32, syscall.Errno) {
 	magic1 := args.arg1
 	magic2 := args.arg2
 	cmd := args.arg3
-	if magic1 != REBOOT_MAGIC1 && magic2 != REBOOT_MAGIC2 {
+	if magic1 != unix.LINUX_REBOOT_MAGIC1 && magic2 != unix.LINUX_REBOOT_MAGIC2 {
 		return 0, syscall.EINVAL
 	}
-	if cmd != REBOOT_CMD_POWEROFF {
+	if cmd != unix.LINUX_REBOOT_CMD_POWER_OFF {
 		log.KErrorLn("invalid reboot command")
 		return 0, syscall.EINVAL
 	}
@@ -459,7 +451,7 @@ func linuxStatxSyscall(args syscallArgs) (uint32, syscall.Errno) {
 
 	item := statxData{}
 	// Trying to replicate linux behavior
-	item.stx_mask = STATX_BASIC_STATS
+	item.stx_mask = unix.STATX_BASIC_STATS
 	item.stx_blksize = 1024
 	item.stx_mode = __S_IFCHR | 0620
 	item.stx_size = 0
@@ -569,7 +561,7 @@ func linuxMmap2Syscall(args syscallArgs) (uint32, syscall.Errno) {
 	prot := args.arg3
 	flags := args.arg4
 
-	if flags&MMAP_MAP_ANONYMOUS == 0 {
+	if flags&unix.MAP_ANONYMOUS == 0 {
 		return 0, syscall.EINVAL
 	}
 
@@ -585,7 +577,7 @@ func linuxMmap2Syscall(args syscallArgs) (uint32, syscall.Errno) {
 
 	startAddr := kernel.CurrentThread.Domain.MemorySpace.FindSpaceFor(target, size)
 
-	if flags&MMAP_MAP_FIXED == MMAP_MAP_FIXED {
+	if flags&unix.MAP_FIXED == unix.MAP_FIXED {
 		startAddr = target
 	} else if startAddr == 0 {
 		return 0, syscall.EINVAL
@@ -595,12 +587,12 @@ func linuxMmap2Syscall(args syscallArgs) (uint32, syscall.Errno) {
 		p := mm.AllocPage()
 		p.Clear()
 		pageFlags := uint8(mm.PAGE_PERM_USER)
-		if prot&MMAP_PROT_WRITE == MMAP_PROT_WRITE {
+		if prot&unix.PROT_WRITE == unix.PROT_WRITE {
 			pageFlags |= mm.PAGE_RW
 		}
 
 		if kernel.CurrentThread.Domain.MemorySpace.GetPageTableEntry(i).IsPresent() {
-			if flags&MMAP_MAP_FIXED == MMAP_MAP_FIXED {
+			if flags&unix.MAP_FIXED == unix.MAP_FIXED {
 				// TODO: Clear or free and remap page?
 				// kernel.CurrentThread.Domain.MemorySpace.unMapPage(i)
 			} else {

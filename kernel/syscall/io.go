@@ -63,7 +63,7 @@ func linuxOpenAtSyscall(args syscallArgs) (uint32, syscall.Errno) {
 	}
 
 	if flags&syscall.O_DIRECTORY != 0 {
-		// pretend to show the modules direcotry
+		// pretend to show the modules directory
 		return 67, ESUCCESS
 	}
 
@@ -87,7 +87,7 @@ func linuxGetdents64Syscall(args syscallArgs) (uint32, syscall.Errno) {
 		return 0, syscall.ENOTDIR
 	}
 
-	writtenBytes := 0
+	writtenBytes := uintptr(0)
 
 	for idx, module := range kernel.LoadedModules {
 
@@ -104,21 +104,21 @@ func linuxGetdents64Syscall(args syscallArgs) (uint32, syscall.Errno) {
 
 		filename := module.Cmdline()
 		filenameSlice := unsafe.Slice(unsafe.StringData(filename), len(filename))
-		entrySize := 19 //unsafe.Sizeof(entry)
+		entrySize := unsafe.Offsetof(entry.fileNameStart)
 
-		entry.direntLength = uint16(entrySize + len(filenameSlice))
+		entry.direntLength = uint16(int(entrySize) + len(filenameSlice))
 
-		err := mm.WriteTypeToUserSpace(&entry, buffer+uintptr(writtenBytes), &kernel.CurrentThread.Domain.MemorySpace)
+		err := mm.WriteTypeToUserSpace(&entry, buffer+writtenBytes, &kernel.CurrentThread.Domain.MemorySpace)
 		if err != 0 {
 			return 0, err
 		}
 
-		err = kernel.CurrentThread.Domain.MemorySpace.WriteBytesToUserSpace(buffer+uintptr(writtenBytes+entrySize), filenameSlice)
+		err = kernel.CurrentThread.Domain.MemorySpace.WriteBytesToUserSpace(buffer+writtenBytes+entrySize, filenameSlice)
 		if err != 0 {
 			return 0, err
 		}
 
-		writtenBytes += int(entry.direntLength)
+		writtenBytes += uintptr(entry.direntLength)
 	}
 
 	kernel.CurrentThread.Domain.TmpReadDirectory = true
