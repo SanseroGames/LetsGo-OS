@@ -49,7 +49,7 @@ func LoadAuxVector(buf []auxVecEntry, elfHdr *elf.Header32, loadAddr uintptr) in
 	//NEW_AUX_ENT(AT_HWCAP, ELF_HWCAP);
 	start := 0
 	buf[start].Type = AT_PAGESZ
-	buf[start].Value = PAGE_SIZE
+	buf[start].Value = mm.PAGE_SIZE
 	start++
 	buf[start].Type = AT_UID
 	buf[start].Value = 0
@@ -177,40 +177,40 @@ func LoadElfFile(module *multiboot.MultibootModule, space *mm.MemSpace) (*elf.He
 			localTop := uint32(0)
 			contents := unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(uintptr(module.Start)), header.Off)), header.Filesz)
 
-			offset := header.Vaddr & (PAGE_SIZE - 1)
+			offset := header.Vaddr & (mm.PAGE_SIZE - 1)
 			start := uint32(0)
 			if offset != 0 {
 				target := mm.AllocPage()
 				target.Clear()
 
-				end := int(PAGE_SIZE - offset)
+				end := int(mm.PAGE_SIZE - offset)
 				if end > len(contents) {
 					end = len(contents)
 				}
-				copy(target[offset:PAGE_SIZE], contents[0:end])
-				space.MapPage(target.Address(), uintptr(header.Vaddr&^(PAGE_SIZE-1)), PAGE_RW|PAGE_PERM_USER)
-				localTop = header.Vaddr&^(PAGE_SIZE-1) + PAGE_SIZE
-				start = PAGE_SIZE - offset
+				copy(target[offset:mm.PAGE_SIZE], contents[0:end])
+				space.MapPage(target.Address(), uintptr(header.Vaddr&^(mm.PAGE_SIZE-1)), mm.PAGE_RW|mm.PAGE_PERM_USER)
+				localTop = header.Vaddr&^(mm.PAGE_SIZE-1) + mm.PAGE_SIZE
+				start = mm.PAGE_SIZE - offset
 			}
-			for i := start; i < header.Filesz; i += PAGE_SIZE {
+			for i := start; i < header.Filesz; i += mm.PAGE_SIZE {
 				target := mm.AllocPage()
 				target.Clear()
 
-				end := int(i + PAGE_SIZE)
+				end := int(i + mm.PAGE_SIZE)
 				if end > len(contents) {
 					end = len(contents)
 				}
 				copy(target, contents[i:end])
 				// Currently don't care about write protecton of code
-				space.MapPage(target.Address(), uintptr(header.Vaddr+i), PAGE_RW|PAGE_PERM_USER)
-				localTop = header.Vaddr + i + PAGE_SIZE
+				space.MapPage(target.Address(), uintptr(header.Vaddr+i), mm.PAGE_RW|mm.PAGE_PERM_USER)
+				localTop = header.Vaddr + i + mm.PAGE_SIZE
 			}
 			if header.Filesz < header.Memsz {
-				for i := localTop; i < header.Vaddr+header.Memsz; i += PAGE_SIZE {
+				for i := localTop; i < header.Vaddr+header.Memsz; i += mm.PAGE_SIZE {
 					p := mm.AllocPage()
 					p.Clear()
-					space.MapPage(p.Address(), uintptr(i), PAGE_RW|PAGE_PERM_USER)
-					localTop = i + PAGE_SIZE
+					space.MapPage(p.Address(), uintptr(i), mm.PAGE_RW|mm.PAGE_PERM_USER)
+					localTop = i + mm.PAGE_SIZE
 				}
 			}
 			if localTop > topAddr {

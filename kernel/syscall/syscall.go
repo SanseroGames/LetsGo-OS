@@ -370,7 +370,7 @@ func linuxExecveSyscall(args syscallArgs) (uint32, syscall.Errno) {
 	pathname := args.arg1
 	argv := args.arg2
 	envp := args.arg3
-	debugFlag := args.arg4 // totally non-stanaard, will be changed in the future
+	debugFlag := args.arg4 // totally non-standard, will be changed in the future
 
 	// Create new domain
 	newDomainMem := mm.AllocPage()
@@ -386,7 +386,7 @@ func linuxExecveSyscall(args syscallArgs) (uint32, syscall.Errno) {
 		mm.FreePage(newThreadMem.Pointer())
 		return 0, err
 	}
-	newDomain.MemorySpace.MapPage(newThreadMem.Address(), newThreadMem.Address(), kernel.PAGE_RW|kernel.PAGE_PERM_KERNEL)
+	newDomain.MemorySpace.MapPage(newThreadMem.Address(), newThreadMem.Address(), mm.PAGE_RW|mm.PAGE_PERM_KERNEL)
 	newDomain.DebugPrintSyscalls = debugFlag == 1
 	kernel.AddDomain(newDomain)
 
@@ -493,7 +493,7 @@ func linuxCloneSyscall(args syscallArgs) (uint32, syscall.Errno) {
 	newThreadMem := mm.AllocPage()
 	newThreadMem.Clear()
 	newThread := (*kernel.Thread)(newThreadMem.Pointer())
-	kernel.CurrentThread.Domain.MemorySpace.MapPage(newThreadMem.Address(), newThreadMem.Address(), kernel.PAGE_RW|kernel.PAGE_PERM_KERNEL)
+	kernel.CurrentThread.Domain.MemorySpace.MapPage(newThreadMem.Address(), newThreadMem.Address(), mm.PAGE_RW|mm.PAGE_PERM_KERNEL)
 	kernel.CreateNewThread(newThread, uintptr(stack), kernel.CurrentThread, kernel.CurrentThread.Domain)
 	if flags&_CLONE_THREAD == 0 {
 		// This is probably temporary as I don't want to implement COW right now to create a new process
@@ -510,7 +510,7 @@ func linuxMincoreSyscall(args syscallArgs) (uint32, syscall.Errno) {
 	length := args.arg2
 	vec := args.arg3
 
-	remaining := uint32((length + kernel.PAGE_SIZE - 1) / kernel.PAGE_SIZE)
+	remaining := uint32((length + mm.PAGE_SIZE - 1) / mm.PAGE_SIZE)
 	for v, err := range kernel.CurrentThread.Domain.MemorySpace.IterateUserSpaceByReference(uintptr(vec)) {
 		if err != 0 {
 			return 0, err
@@ -529,10 +529,10 @@ func linuxMunmapSyscall(args syscallArgs) (uint32, syscall.Errno) {
 	baseAddr := args.arg1
 	length := args.arg2
 	//printRegisters(currentInfo, Regs)
-	for i := uint32(0); i < length; i += kernel.PAGE_SIZE {
+	for i := uint32(0); i < length; i += mm.PAGE_SIZE {
 		addr := uintptr(baseAddr + i)
 
-		if addr < kernel.KERNEL_RESERVED {
+		if addr < mm.KERNEL_RESERVED {
 			return 0, syscall.EINVAL
 		}
 		kernel.CurrentThread.Domain.MemorySpace.UnmapPage(addr)
@@ -550,10 +550,10 @@ func linuxBrkSyscall(args syscallArgs) (uint32, syscall.Errno) {
 		return uint32(brk), ESUCCESS
 	}
 	//text_mode_print_hex32(brk)
-	for i := (brk + kernel.PAGE_SIZE - 1) &^ (kernel.PAGE_SIZE - 1); i < newBrk; i += kernel.PAGE_SIZE {
+	for i := (brk + mm.PAGE_SIZE - 1) &^ (mm.PAGE_SIZE - 1); i < newBrk; i += mm.PAGE_SIZE {
 		p := mm.AllocPage()
 		p.Clear()
-		flags := uint8(kernel.PAGE_PERM_USER | kernel.PAGE_RW)
+		flags := uint8(mm.PAGE_PERM_USER | mm.PAGE_RW)
 		// log.KDebugln("[brk] Map page ", i, " -> ", p)
 
 		kernel.CurrentThread.Domain.MemorySpace.MapPage(p.Address(), i, flags)
@@ -576,7 +576,7 @@ func linuxMmap2Syscall(args syscallArgs) (uint32, syscall.Errno) {
 	if target == 0 {
 		target = kernel.CurrentThread.Domain.MemorySpace.VmTop
 	}
-	if target+uintptr(size) < kernel.KERNEL_RESERVED {
+	if target+uintptr(size) < mm.KERNEL_RESERVED {
 		return 0, syscall.EINVAL
 	}
 	if prot == 0 {
@@ -591,12 +591,12 @@ func linuxMmap2Syscall(args syscallArgs) (uint32, syscall.Errno) {
 		return 0, syscall.EINVAL
 	}
 
-	for i := startAddr; i < startAddr+size; i += kernel.PAGE_SIZE {
+	for i := startAddr; i < startAddr+size; i += mm.PAGE_SIZE {
 		p := mm.AllocPage()
 		p.Clear()
-		pageFlags := uint8(kernel.PAGE_PERM_USER)
+		pageFlags := uint8(mm.PAGE_PERM_USER)
 		if prot&MMAP_PROT_WRITE == MMAP_PROT_WRITE {
-			pageFlags |= kernel.PAGE_RW
+			pageFlags |= mm.PAGE_RW
 		}
 
 		if kernel.CurrentThread.Domain.MemorySpace.GetPageTableEntry(i).IsPresent() {

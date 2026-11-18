@@ -154,14 +154,14 @@ func CreateNewThread(outThread *Thread, newStack uintptr, cloneThread *Thread, t
 
 	kernelStack.Clear()
 	outThread.kernelStack.lo = kernelStack.Address()
-	outThread.kernelStack.hi = kernelStack.Address() + PAGE_SIZE
+	outThread.kernelStack.hi = kernelStack.Address() + mm.PAGE_SIZE
 	outThread.kernelInfo.ESP = uint32(outThread.kernelStack.hi)
 	outThread.kernelInfo.EIP = hackyGetFuncAddr(KernelThreadInit)
 	outThread.kernelInfo.CS = KCS_SELECTOR
 	outThread.kernelInfo.SS = KDS_SELECTOR
 	outThread.KernelRegs.GS = KGS_SELECTOR
 	outThread.kernelInfo.EFLAGS = EFLAGS_R
-	targetDomain.MemorySpace.MapPage(kernelStack.Address(), kernelStack.Address(), PAGE_RW|PAGE_PERM_KERNEL)
+	targetDomain.MemorySpace.MapPage(kernelStack.Address(), kernelStack.Address(), mm.PAGE_RW|mm.PAGE_PERM_KERNEL)
 
 	outThread.Info.CS = defaultUserSegments.cs | 3
 	outThread.Info.SS = defaultUserSegments.ss | 3
@@ -243,7 +243,7 @@ func startProgramInternal(module *multiboot.MultibootModule, argv uintptr, envp 
 	for i := 0; i < defaultStackPages; i++ {
 		stack := mm.AllocPage()
 		stack.Clear()
-		outDomain.MemorySpace.MapPage(stack.Address(), defaultStackStart-uintptr((i+1)*PAGE_SIZE), PAGE_RW|PAGE_PERM_USER)
+		outDomain.MemorySpace.MapPage(stack.Address(), defaultStackStart-uintptr((i+1)*mm.PAGE_SIZE), mm.PAGE_RW|mm.PAGE_PERM_USER)
 		stackPages[i] = stack
 	}
 
@@ -254,8 +254,8 @@ func startProgramInternal(module *multiboot.MultibootModule, argv uintptr, envp 
 
 	// For now restrict process env to single page
 	argPage := stackPages[0]
-	argPageUintPtr := unsafe.Slice((*uintptr)(argPage.Pointer()), (PAGE_SIZE)/4)
-	argOffset := PAGE_SIZE
+	argPageUintPtr := unsafe.Slice((*uintptr)(argPage.Pointer()), (mm.PAGE_SIZE)/4)
+	argOffset := mm.PAGE_SIZE
 	pointerPage := argPageUintPtr[argpOffset/4:]
 	pointerOffset := 0
 	argCount := 0
@@ -285,7 +285,7 @@ func startProgramInternal(module *multiboot.MultibootModule, argv uintptr, envp 
 
 			// TODO: Check that it wont overlap
 			argCount++
-			pointerPage[pointerOffset] = defaultStackStart - PAGE_SIZE + uintptr(argOffset)
+			pointerPage[pointerOffset] = defaultStackStart - mm.PAGE_SIZE + uintptr(argOffset)
 			pointerOffset++
 		}
 	}
@@ -321,7 +321,7 @@ func startProgramInternal(module *multiboot.MultibootModule, argv uintptr, envp 
 
 			// TODO: Check that it wont overlap
 			envCount++
-			pointerPage[pointerOffset] = defaultStackStart - PAGE_SIZE + uintptr(argOffset)
+			pointerPage[pointerOffset] = defaultStackStart - mm.PAGE_SIZE + uintptr(argOffset)
 			pointerOffset++
 		}
 	}
@@ -339,7 +339,7 @@ func startProgramInternal(module *multiboot.MultibootModule, argv uintptr, envp 
 	copy(auxVector, aux[:nrVec])
 
 	outMainThread.Info.EIP = uintptr(elfHdr.Entry)
-	outMainThread.Info.ESP = uint32(defaultStackStart) - PAGE_SIZE
+	outMainThread.Info.ESP = uint32(defaultStackStart) - mm.PAGE_SIZE
 	return ESUCCESS
 }
 
